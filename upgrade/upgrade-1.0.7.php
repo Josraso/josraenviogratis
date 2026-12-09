@@ -1,6 +1,7 @@
 <?php
 /**
- * josraenviogratis 1.0.7: transportistas de otro módulo (GLS...) gestionados en memoria en 1.7/8
+ * josraenviogratis 1.0.7: transportistas de otro módulo (GLS...) gestionados en memoria en 1.7/8,
+ * categorías de las reglas en árbol con casillas
  * y texto opcional "A calcular según destino" mientras el carrito no tiene dirección.
  *
  * @author josra

@@ -1525,6 +1525,38 @@ class Josraenviogratis extends Module
         die(json_encode(['results' => $out]));
     }
 
+    /**
+     * Árbol de categorías con casillas (el mismo del núcleo: buscar, expandir y contraer).
+     * Se pinta aparte para poder tener dos árboles en el mismo formulario.
+     *
+     * @param string $name nombre del campo (se envía como $name[])
+     * @param array $selected ids de categoría marcados
+     *
+     * @return string
+     */
+    protected function categoryTree($name, $selected)
+    {
+        try {
+            $tree = new HelperTreeCategories('jeg_tree_' . $name);
+            $tree->setInputName($name)
+                ->setSelectedCategories(array_map('intval', (array) $selected))
+                ->setUseCheckBox(true)
+                ->setUseSearch(true);
+
+            return $tree->render();
+        } catch (\Throwable $e) {
+            // Si el árbol del núcleo falla, lista simple con casillas para no perder la opción.
+            $html = '';
+            foreach ($this->getCategoryOptions() as $opt) {
+                $html .= '<div class="checkbox"><label><input type="checkbox" name="' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8')
+                    . '[]" value="' . (int) $opt['id'] . '"' . (in_array((int) $opt['id'], array_map('intval', (array) $selected)) ? ' checked' : '')
+                    . '> ' . htmlspecialchars($opt['name'], ENT_QUOTES, 'UTF-8') . '</label></div>';
+            }
+
+            return $html;
+        }
+    }
+
     protected function productPicker($name, $selected)
     {
         return $this->fetchAdmin('product_picker.tpl', [
@@ -1564,14 +1596,14 @@ class Josraenviogratis extends Module
         $rule->weight_max = $num('weight_max');
 
         $rule->trig_products = $list('trig_products');
-        $rule->trig_categories = $list('trig_categories_selected');
+        $rule->trig_categories = $list('trig_categories');
         $rule->trig_manufacturers = $list('trig_manufacturers_selected');
         $rule->trig_suppliers = $list('trig_suppliers_selected');
         $rule->trig_mode = (int) Tools::getValue('trig_mode') ? 1 : 0;
         $rule->trig_min_qty = max(0, (int) Tools::getValue('trig_min_qty'));
 
         $rule->excl_products = $list('excl_products');
-        $rule->excl_categories = $list('excl_categories_selected');
+        $rule->excl_categories = $list('excl_categories');
         $rule->excl_manufacturers = $list('excl_manufacturers_selected');
         $rule->excl_suppliers = $list('excl_suppliers_selected');
         $rule->excl_mode = (int) Tools::getValue('excl_mode') ? 1 : 0;
@@ -1799,8 +1831,8 @@ class Josraenviogratis extends Module
             'input' => [
                 ['type' => 'html', 'name' => 'trig_products_html', 'label' => $this->l('Productos'),
                     'html_content' => $this->productPicker('trig_products', JosraEnvioGratisEngine::csv($rule->trig_products)), ],
-                ['type' => 'swap', 'name' => 'trig_categories', 'label' => $this->l('Categorías'), 'size' => 7,
-                    'options' => ['query' => $this->getCategoryOptions(), 'id' => 'id', 'name' => 'name'], ],
+                ['type' => 'html', 'name' => 'trig_categories_html', 'label' => $this->l('Categorías'),
+                    'html_content' => $this->categoryTree('trig_categories', JosraEnvioGratisEngine::csv($rule->trig_categories)), ],
                 ['type' => 'swap', 'name' => 'trig_manufacturers', 'label' => $this->l('Marcas'), 'size' => 6,
                     'options' => ['query' => $this->getManufacturerOptions(), 'id' => 'id', 'name' => 'name'], ],
                 ['type' => 'swap', 'name' => 'trig_suppliers', 'label' => $this->l('Proveedores'), 'size' => 6,
@@ -1820,8 +1852,8 @@ class Josraenviogratis extends Module
             'input' => [
                 ['type' => 'html', 'name' => 'excl_products_html', 'label' => $this->l('Productos'),
                     'html_content' => $this->productPicker('excl_products', JosraEnvioGratisEngine::csv($rule->excl_products)), ],
-                ['type' => 'swap', 'name' => 'excl_categories', 'label' => $this->l('Categorías'), 'size' => 7,
-                    'options' => ['query' => $this->getCategoryOptions(), 'id' => 'id', 'name' => 'name'], ],
+                ['type' => 'html', 'name' => 'excl_categories_html', 'label' => $this->l('Categorías'),
+                    'html_content' => $this->categoryTree('excl_categories', JosraEnvioGratisEngine::csv($rule->excl_categories)), ],
                 ['type' => 'swap', 'name' => 'excl_manufacturers', 'label' => $this->l('Marcas'), 'size' => 6,
                     'options' => ['query' => $this->getManufacturerOptions(), 'id' => 'id', 'name' => 'name'], ],
                 ['type' => 'swap', 'name' => 'excl_suppliers', 'label' => $this->l('Proveedores'), 'size' => 6,
@@ -1922,7 +1954,7 @@ class Josraenviogratis extends Module
             'time_from' => $rule->time_from,
             'time_to' => $rule->time_to,
         ];
-        foreach (['trig_categories', 'trig_manufacturers', 'trig_suppliers', 'excl_categories', 'excl_manufacturers',
+        foreach (['trig_manufacturers', 'trig_suppliers', 'excl_manufacturers',
             'excl_suppliers', 'carriers', 'zones', 'countries', 'states', 'groups', 'shops', 'currencies', ] as $f) {
             $values[$f] = JosraEnvioGratisEngine::csv($rule->{$f});
         }
