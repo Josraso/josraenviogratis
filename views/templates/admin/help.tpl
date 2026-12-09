@@ -35,7 +35,7 @@
   {if $jeg_ps9}
     <p>{l s='Esta tienda es PrestaShop' mod='josraenviogratis'} {$jeg_ps_version|escape:'html':'UTF-8'}. {l s='El módulo usa el hook actionCartGetPackageShippingCost, que se ejecuta después de que cada transportista calcule su precio (también los de módulos como MBE). Vale para todos los transportistas y no se modifica ninguno.' mod='josraenviogratis'}</p>
   {else}
-    <p>{l s='Esta tienda es PrestaShop' mod='josraenviogratis'} {$jeg_ps_version|escape:'html':'UTF-8'}. {l s='En 1.7 y 8 no existe ese hook, así que los transportistas que actives en la pestaña Transportistas se calculan a través del módulo. PrestaShop sigue usando sus rangos y el módulo solo rebaja el resultado. Los transportistas cuyo precio calcula otro módulo por su cuenta (por ejemplo, por API) no se pueden usar en esta versión.' mod='josraenviogratis'}</p>
+    <p>{l s='Esta tienda es PrestaShop' mod='josraenviogratis'} {$jeg_ps_version|escape:'html':'UTF-8'}. {l s='En 1.7 y 8 no existe ese hook, así que los transportistas que actives en la pestaña Transportistas se calculan a través del módulo. PrestaShop sigue usando sus rangos y el módulo solo rebaja el resultado. Los transportistas de otros módulos (GLS, MRW, puntos de recogida...) se gestionan en memoria: no se cambian en la base de datos, el módulo pide primero su precio al módulo dueño y después aplica la regla, así que sus envíos y etiquetas siguen igual.' mod='josraenviogratis'}</p>
     <p>{l s='Al desinstalar el módulo, o con el botón de la pestaña Transportistas, todo vuelve a como estaba. No borres la carpeta del módulo por FTP sin desinstalarlo antes.' mod='josraenviogratis'}</p>
   {/if}
 

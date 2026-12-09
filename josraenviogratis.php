@@ -3,7 +3,8 @@
  * Envío gratis con reglas — portes gratis o rebajados sin reglas de descuento.
  *
  * PrestaShop 9:   hook actionCartGetPackageShippingCost (todos los transportistas).
- * PrestaShop 1.7/8: los transportistas se calculan a través del módulo (sin override).
+ * PrestaShop 1.7/8: los transportistas se calculan a través del módulo (sin override). Los de otro
+ *                   módulo (GLS...) se gestionan en memoria, sin tocarlos en la base de datos.
  *
  * @author    josra
  * @copyright josra
@@ -15,6 +16,7 @@ if (!defined('_PS_VERSION_')) {
 require_once dirname(__FILE__) . '/classes/JosraEnvioGratisRule.php';
 require_once dirname(__FILE__) . '/classes/JosraEnvioGratisCarriers.php';
 require_once dirname(__FILE__) . '/classes/JosraEnvioGratisEngine.php';
+require_once dirname(__FILE__) . '/classes/JosraEnvioGratisProxy.php';
 require_once dirname(__FILE__) . '/classes/JosraenviogratisUpdater.php';
 
 class Josraenviogratis extends Module
@@ -32,7 +34,7 @@ class Josraenviogratis extends Module
     {
         $this->name = 'josraenviogratis';
         $this->tab = 'shipping_logistics';
-        $this->version = '1.0.6';
+        $this->version = '1.0.7';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -124,6 +126,7 @@ class Josraenviogratis extends Module
             'displayProductAdditionalInfo',
             'displayJosraEnvioGratis',
             'actionValidateOrder',
+            'actionPresentCart',
         ];
         if (version_compare(_PS_VERSION_, '9.0.0', '>=')) {
             $hooks[] = 'actionCartGetPackageShippingCost';
@@ -131,6 +134,10 @@ class Josraenviogratis extends Module
             $hooks[] = 'actionCarrierUpdate';
             $hooks[] = 'actionObjectCarrierAddAfter';
             $hooks[] = 'actionObjectCarrierUpdateAfter';
+            // Transportistas de otro módulo gestionados en memoria
+            $hooks[] = 'actionDispatcherBefore';
+            $hooks[] = 'actionGetIDZoneByAddressID';
+            $hooks[] = 'actionCartSave';
         }
         if (version_compare(_PS_VERSION_, '1.7.7.0', '>=')) {
             $hooks[] = 'displayAdminOrderSide';
@@ -141,7 +148,7 @@ class Josraenviogratis extends Module
         return $hooks;
     }
 
-    protected function ensureHooks()
+    public function ensureHooks()
     {
         $fixed = 0;
         foreach ($this->getHookList() as $hook) {
@@ -164,12 +171,13 @@ class Josraenviogratis extends Module
             'JEG_SHOW_PRODUCT_BAR' => 0,
             'JEG_SHOW_PROGRESS' => 1,
             'JEG_UNKNOWN_MAX' => 3,
+            'JEG_PENDING_LABEL' => 0,
         ];
     }
 
     protected function getTextKeys()
     {
-        return ['JEG_TXT_REMAINING', 'JEG_TXT_ACHIEVED', 'JEG_TXT_PRODUCT', 'JEG_TXT_PRODUCT_ACHIEVED', 'JEG_TXT_PRODUCT_REMAINING'];
+        return ['JEG_TXT_REMAINING', 'JEG_TXT_ACHIEVED', 'JEG_TXT_PRODUCT', 'JEG_TXT_PRODUCT_ACHIEVED', 'JEG_TXT_PRODUCT_REMAINING', 'JEG_TXT_PENDING'];
     }
 
     protected function getTextDefaults($iso)
@@ -180,6 +188,7 @@ class Josraenviogratis extends Module
             'JEG_TXT_PRODUCT' => 'Portes gratis con este producto',
             'JEG_TXT_PRODUCT_ACHIEVED' => 'Con este producto tienes portes gratis',
             'JEG_TXT_PRODUCT_REMAINING' => 'Añadiendo este producto te faltarían {amount} para tener portes gratis',
+            'JEG_TXT_PENDING' => 'A calcular según destino',
         ];
         $en = [
             'JEG_TXT_REMAINING' => 'Add {amount} more to get free shipping',
@@ -187,6 +196,7 @@ class Josraenviogratis extends Module
             'JEG_TXT_PRODUCT' => 'Free shipping with this product',
             'JEG_TXT_PRODUCT_ACHIEVED' => 'With this product your order ships for free',
             'JEG_TXT_PRODUCT_REMAINING' => 'With this product you would need {amount} more for free shipping',
+            'JEG_TXT_PENDING' => 'Calculated based on destination',
         ];
         $ca = [
             'JEG_TXT_REMAINING' => 'Et falten {amount} per tenir ports gratuïts',
@@ -194,6 +204,7 @@ class Josraenviogratis extends Module
             'JEG_TXT_PRODUCT' => 'Ports gratuïts amb aquest producte',
             'JEG_TXT_PRODUCT_ACHIEVED' => 'Amb aquest producte tens ports gratuïts',
             'JEG_TXT_PRODUCT_REMAINING' => 'Afegint aquest producte et faltarien {amount} per tenir ports gratuïts',
+            'JEG_TXT_PENDING' => 'Es calcula segons la destinació',
         ];
         $gl = [
             'JEG_TXT_REMAINING' => 'Fáltanche {amount} para ter portes gratis',
@@ -201,6 +212,7 @@ class Josraenviogratis extends Module
             'JEG_TXT_PRODUCT' => 'Portes gratis con este produto',
             'JEG_TXT_PRODUCT_ACHIEVED' => 'Con este produto tes portes gratis',
             'JEG_TXT_PRODUCT_REMAINING' => 'Engadindo este produto faltaríanche {amount} para ter portes gratis',
+            'JEG_TXT_PENDING' => 'Calcúlase segundo o destino',
         ];
         $map = ['es' => $es, 'ca' => $ca, 'gl' => $gl, 'eu' => $es, 'en' => $en];
 
@@ -345,32 +357,44 @@ class Josraenviogratis extends Module
      */
     public function getPackageShippingCost($cart, $shipping_cost, $products)
     {
-        return $this->moduleShippingCost($cart, $shipping_cost);
+        return $this->moduleShippingCost($cart, $shipping_cost, $products, false);
     }
 
     public function getOrderShippingCost($params, $shipping_cost)
     {
-        return $this->moduleShippingCost($params, $shipping_cost);
+        return $this->moduleShippingCost($params, $shipping_cost, null, false);
     }
 
     /**
-     * Solo se llamaría si alguien pone need_range = 0 en un transportista adoptado. La autorreparación
-     * lo vuelve a poner a 1; mientras tanto el transportista no se ofrece.
+     * Transportista de otro módulo gestionado en memoria con need_range = 0 (precio por API):
+     * se pide al módulo dueño y se aplica la regla. En un transportista adoptado en la base de datos
+     * solo se llamaría si alguien pone need_range = 0; la autorreparación lo vuelve a poner a 1 y
+     * mientras tanto el transportista no se ofrece.
      */
     public function getOrderShippingCostExternal($params)
     {
-        return false;
+        if (!JosraEnvioGratisProxy::ownerOf((int) $this->id_carrier)) {
+            return false;
+        }
+
+        return $this->moduleShippingCost($params, null, null, true);
     }
 
-    protected function moduleShippingCost($cart, $cost)
+    protected function moduleShippingCost($cart, $cost, $products, $external)
     {
-        if ($cost === false) {
+        $idCarrier = (int) $this->id_carrier;
+        $owner = $idCarrier ? JosraEnvioGratisProxy::ownerOf($idCarrier) : null;
+        if ($owner) {
+            // Transportista de otro módulo: primero su precio, tal cual lo daría ese módulo.
+            $cost = JosraEnvioGratisProxy::ownerCost($owner, $idCarrier, $cart, $cost, $products, $external);
+            $this->id_carrier = $idCarrier;
+        }
+        if ($cost === false || $cost === null) {
             return false;
         }
         if (!($cart instanceof Cart) || JosraEnvioGratisEngine::isPs9() || !self::moduleEnabled()) {
             return $cost;
         }
-        $idCarrier = (int) $this->id_carrier;
         if (!$idCarrier) {
             return $cost;
         }
@@ -405,8 +429,80 @@ class Josraenviogratis extends Module
     }
 
     /* ======================================================================
+     * Texto del transporte sin dirección
+     * ==================================================================== */
+
+    /**
+     * Sin dirección de entrega, cambia "Gratis" por el texto configurado (solo el texto, no importes).
+     * Si hay dirección, o el porte ya tiene importe, o hay un cupón de envío gratis para todos los
+     * transportistas, no se toca.
+     */
+    public function hookActionPresentCart($params)
+    {
+        try {
+            if (!Configuration::get('JEG_PENDING_LABEL')
+                || empty($params['presentedCart']) || !is_array($params['presentedCart'])) {
+                return;
+            }
+            $presented = &$params['presentedCart'];
+            if (!empty($presented['is_virtual']) || !empty($presented['id_address_delivery'])) {
+                return;
+            }
+            if (empty($presented['subtotals']['shipping']) || !is_array($presented['subtotals']['shipping'])) {
+                return;
+            }
+            $shipping = $presented['subtotals']['shipping'];
+            if (isset($shipping['amount']) && (float) $shipping['amount'] != 0) {
+                return;
+            }
+            $cart = (isset($params['cart']) && $params['cart'] instanceof Cart) ? $params['cart'] : $this->context->cart;
+            if (Validate::isLoadedObject($cart)) {
+                foreach ($cart->getCartRules() as $rule) {
+                    if (!empty($rule['free_shipping']) && empty($rule['carrier_restriction'])) {
+                        return;
+                    }
+                }
+            }
+            $idLang = (int) $this->context->language->id;
+            $text = trim((string) Configuration::get('JEG_TXT_PENDING', $idLang));
+            if ($text === '') {
+                $def = $this->getTextDefaults(Language::getIsoById($idLang));
+                $text = $def['JEG_TXT_PENDING'];
+            }
+            $presented['subtotals']['shipping']['value'] = $text;
+        } catch (\Throwable $e) {
+            // Nunca romper el carrito por un texto.
+            return;
+        }
+    }
+
+    /* ======================================================================
      * Transportistas (1.7/8)
      * ==================================================================== */
+
+    /**
+     * Lo antes posible en cada petición (front y back-office clásico): copias en memoria de los
+     * transportistas de otro módulo gestionados, antes de que se calcule ningún porte.
+     */
+    public function hookActionDispatcherBefore($params)
+    {
+        JosraEnvioGratisProxy::inject();
+    }
+
+    /**
+     * Refuerzo para páginas Symfony del back-office (crear pedido) y otras entradas sin Dispatcher:
+     * PrestaShop pide la zona de la dirección justo antes de cargar el transportista.
+     * No devuelve nada para que PrestaShop calcule la zona como siempre.
+     */
+    public function hookActionGetIDZoneByAddressID($params)
+    {
+        JosraEnvioGratisProxy::inject();
+    }
+
+    public function hookActionCartSave($params)
+    {
+        JosraEnvioGratisProxy::inject();
+    }
 
     public function hookActionCarrierUpdate($params)
     {
@@ -840,6 +936,7 @@ class Josraenviogratis extends Module
             }
             JosraEnvioGratisCarriers::saveModes($modes);
             JosraEnvioGratisCarriers::sync();
+            JosraEnvioGratisProxy::reset();
             Tools::redirectAdmin($this->adminUrl(['jeg_tab' => 'carriers', 'jeg_conf' => 5]
                 + (Tools::getValue('jeg_cfilter') === 'all' ? ['jeg_cfilter' => 'all'] : [])));
         }
@@ -964,7 +1061,7 @@ class Josraenviogratis extends Module
         }
 
         if (!JosraEnvioGratisEngine::isPs9()) {
-            $managed = 0;
+            $managed = count(JosraEnvioGratisProxy::supported() ? JosraEnvioGratisProxy::targets() : []);
             foreach (JosraEnvioGratisCarriers::listCarriers(false) as $row) {
                 if ($row['type'] === JosraEnvioGratisCarriers::TYPE_ADOPTED) {
                     ++$managed;
@@ -1213,7 +1310,9 @@ class Josraenviogratis extends Module
             }
             if (!$ps9 && $row['type'] !== JosraEnvioGratisCarriers::TYPE_ADOPTED) {
                 if ($row['type'] === JosraEnvioGratisCarriers::TYPE_MODULE_EXTERNAL) {
-                    $label .= ' — ' . sprintf($this->l('calculado por %s: solo PS 9'), $row['external_module_name']);
+                    if (!JosraEnvioGratisProxy::ownerOf((int) $row['id_carrier'])) {
+                        $label .= ' — ' . $this->l('no gestionado: actívalo en la pestaña Transportistas');
+                    }
                 } else {
                     $label .= ' — ' . $this->l('no gestionado: actívalo en la pestaña Transportistas');
                 }
@@ -1873,6 +1972,7 @@ class Josraenviogratis extends Module
     {
         $ps9 = JosraEnvioGratisEngine::isPs9();
         $modes = JosraEnvioGratisCarriers::getModes();
+        $memoryOk = JosraEnvioGratisProxy::supported();
         $showAll = Tools::getValue('jeg_cfilter') === 'all';
         $rows = [];
         $total = 0;
@@ -1887,6 +1987,8 @@ class Josraenviogratis extends Module
             $origType = $row['type'] === JosraEnvioGratisCarriers::TYPE_ADOPTED
                 ? JosraEnvioGratisCarriers::originalType((int) $row['id_carrier'])
                 : $row['type'];
+            $isExternal = $row['type'] === JosraEnvioGratisCarriers::TYPE_MODULE_EXTERNAL;
+            $memoryOn = $isExternal && $memoryOk && !empty($modes[(int) $row['id_reference']]);
             $origModule = '';
             if ($row['type'] === JosraEnvioGratisCarriers::TYPE_ADOPTED) {
                 $orig = Db::getInstance()->getValue(
@@ -1906,9 +2008,10 @@ class Josraenviogratis extends Module
                 'type' => $row['type'],
                 'orig_type' => $origType,
                 'module' => $origModule,
-                'managed' => $row['type'] === JosraEnvioGratisCarriers::TYPE_ADOPTED,
-                'wanted' => JosraEnvioGratisCarriers::wanted($row, $modes),
-                'can' => $row['type'] !== JosraEnvioGratisCarriers::TYPE_MODULE_EXTERNAL,
+                'managed' => $isExternal ? $memoryOn : $row['type'] === JosraEnvioGratisCarriers::TYPE_ADOPTED,
+                'wanted' => $isExternal ? $memoryOn : JosraEnvioGratisCarriers::wanted($row, $modes),
+                'can' => !$isExternal || $memoryOk,
+                'memory' => $isExternal,
             ];
         }
 
@@ -2051,6 +2154,10 @@ class Josraenviogratis extends Module
                 ['type' => 'switch', 'name' => 'JEG_SHOW_PROGRESS', 'label' => $this->l('Barra de progreso'), 'is_bool' => true, 'values' => $yesNo],
                 ['type' => 'text', 'name' => 'JEG_UNKNOWN_MAX', 'label' => $this->l('Títulos a mostrar sin dirección'), 'class' => 'fixed-width-sm',
                     'desc' => $this->l('Mientras no sabemos la dirección del cliente se enseñan los textos públicos de las reglas de portes gratis, como máximo este número.'), ],
+                ['type' => 'switch', 'name' => 'JEG_PENDING_LABEL', 'label' => $this->l('Sin dirección: no mostrar "Gratis" en el transporte'), 'is_bool' => true, 'values' => $yesNo,
+                    'desc' => $this->l('Mientras el carrito no tiene dirección de entrega, PrestaShop puede enseñar el transporte como "Gratis" porque hay un transportista gratuito (recogida en tienda, por ejemplo). Con esto se muestra el texto de abajo en el carrito, la ventana de producto añadido y el checkout. Solo cambia el texto, nunca los importes.'), ],
+                ['type' => 'text', 'name' => 'JEG_TXT_PENDING', 'label' => $this->l('Texto del transporte sin dirección'), 'lang' => true, 'col' => 8,
+                    'desc' => $this->l('Por ejemplo: A calcular según destino.'), ],
                 ['type' => 'text', 'name' => 'JEG_TXT_REMAINING', 'label' => $this->l('Texto "te faltan"'), 'lang' => true, 'col' => 8,
                     'desc' => $this->l('{amount} se sustituye por lo que falta. Si no lo pones, el importe va al final.'), ],
                 ['type' => 'text', 'name' => 'JEG_TXT_ACHIEVED', 'label' => $this->l('Etiqueta "portes gratis conseguidos"'), 'lang' => true, 'col' => 8,

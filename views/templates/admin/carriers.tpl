@@ -44,6 +44,7 @@
 
       <div class="alert alert-info">
         <p>{l s='En PrestaShop 1.7 y 8 no hay ningún hook para cambiar el precio del transporte sin override. Por eso, los transportistas que actives aquí pasan a calcularse "a través" del módulo: PrestaShop sigue calculando con sus rangos de peso o precio y le pasa ese importe al módulo, que lo devuelve igual o rebajado según tus reglas. Si ninguna regla se cumple, el precio es exactamente el de siempre.' mod='josraenviogratis'}</p>
+        <p>{l s='Los transportistas de otro módulo (GLS, MRW, puntos de recogida...) no se cambian: se gestionan en memoria. El módulo le pide primero el precio a su módulo, igual que haría PrestaShop, y después aplica tus reglas. Sus envíos, etiquetas y selector de punto de entrega siguen igual.' mod='josraenviogratis'}</p>
         <p>{l s='Los valores originales de cada transportista se guardan y se restauran al desinstalar el módulo o con el botón de abajo. Si desactivas el módulo, los transportistas siguen funcionando con su precio normal.' mod='josraenviogratis'}</p>
       </div>
       <div class="alert alert-warning">
@@ -81,11 +82,14 @@
                 {/if}
               </td>
               <td>
-                {if $c.managed}
+                {if $c.managed && $c.memory}
+                  <span class="label label-success">{l s='Gestionado en memoria' mod='josraenviogratis'}</span>
+                  <p class="help-block">{l s='Sigue siendo de su módulo en la base de datos (envíos, etiquetas y selector de punto de entrega no cambian). El módulo le pide primero su precio y después aplica tus reglas.' mod='josraenviogratis'}</p>
+                {elseif $c.managed}
                   <span class="label label-success">{l s='Gestionado' mod='josraenviogratis'}</span>
                 {elseif !$c.can}
-                  <span class="label label-danger">{l s='No compatible en 1.7/8' mod='josraenviogratis'}</span>
-                  <p class="help-block">{l s='Su precio lo calcula otro módulo (normalmente por API). Cambiarlo rompería los envíos y etiquetas de ese módulo. En PrestaShop 9 sí funciona.' mod='josraenviogratis'}</p>
+                  <span class="label label-danger">{l s='No compatible en esta tienda' mod='josraenviogratis'}</span>
+                  <p class="help-block">{l s='Esta versión de PrestaShop no permite gestionarlo en memoria. Cambiarlo en la base de datos rompería los envíos y etiquetas de su módulo.' mod='josraenviogratis'}</p>
                 {else}
                   <span class="label label-default">{l s='Sin gestionar: las reglas no le afectan' mod='josraenviogratis'}</span>
                 {/if}
@@ -99,7 +103,9 @@
                     <label for="jeg_carrier_{$c.id_reference|intval}_off">{l s='No' mod='josraenviogratis'}</label>
                     <a class="slide-button btn"></a>
                   </span>
-                  {if $c.orig_type == 'module_ranges'}
+                  {if $c.memory}
+                    <p class="help-block text-left">{l s='No se toca el transportista: se gestiona en memoria en cada visita. Prueba un pedido con él después de activarlo.' mod='josraenviogratis'}</p>
+                  {elseif $c.orig_type == 'module_ranges'}
                     <p class="help-block text-left">{l s='Si lo activas, este transportista deja de figurar como de su módulo. Comprueba después que ese módulo sigue creando bien los envíos y las etiquetas.' mod='josraenviogratis'}</p>
                   {/if}
                 {else}
